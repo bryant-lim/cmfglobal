@@ -37,9 +37,27 @@ export default {
       config: { auth: false }
     },
     {
+      method: 'GET',
+      path: '/profiles/admin-profiles',
+      handler: 'api::profile.profile.adminProfiles',
+      config: { auth: false }
+    },
+    {
       method: 'POST',
       path: '/profiles/approve-memberships',
       handler: 'api::profile.profile.approveMemberships',
+      config: { auth: false }
+    },
+    {
+      method: 'POST',
+      path: '/profiles/reject-memberships',
+      handler: 'api::profile.profile.rejectMemberships',
+      config: { auth: false }
+    },
+    {
+      method: 'GET',
+      path: '/profiles/audit-logs',
+      handler: 'api::profile.profile.auditLogs',
       config: { auth: false }
     }
   ]

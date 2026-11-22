@@ -101,14 +101,7 @@
       "unique": true
     },
     "tShirtSize": {
-      "type": "enumeration",
-      "enum": [
-        "S",
-        "M",
-        "L",
-        "XL",
-        "XXL"
-      ]
+      "type": "string"
     },
     "gender": {
       "type": "enumeration",

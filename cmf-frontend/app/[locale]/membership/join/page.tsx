@@ -13,7 +13,7 @@ export default function JoinPage() {
         <div className="text-center mb-12">
           <h1 className="text-4xl font-black text-gray-900 mb-4 tracking-tight uppercase">{t('enrollTitle')}</h1>
           <p className="text-gray-500 max-w-xl mx-auto font-medium">
-            Join the elite community of insurance professionals. Complete the form below and verify your status.
+            Join the honorary members of insurance professionals. Complete the application below and verify your status.
           </p>
         </div>
 

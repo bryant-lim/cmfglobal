@@ -30,7 +30,7 @@ export async function getActiveMembers(locale: string = 'en') {
 }
 
 export async function getMemberships(locale: string = 'en') {
-  const url = `${STRAPI_URL}/api/membership-types?populate[category][populate]=*&populate[photo][populate]=*`;
+  const url = `${STRAPI_URL}/api/membership-types?populate=*`;
   try {
     const res = await fetch(url, { cache: 'no-store' });
     if (!res.ok) {

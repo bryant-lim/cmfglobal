@@ -1,0 +1,44 @@
+{
+  "kind": "collectionType",
+  "collectionName": "profile_audit_logs",
+  "info": {
+    "singularName": "profile-audit-log",
+    "pluralName": "profile-audit-logs",
+    "displayName": "Profile Audit Log",
+    "description": "Tracks changes made to customer member profiles"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "memberId": {
+      "type": "string"
+    },
+    "memberName": {
+      "type": "string"
+    },
+    "memberEmail": {
+      "type": "string"
+    },
+    "fieldName": {
+      "type": "string"
+    },
+    "oldValue": {
+      "type": "text"
+    },
+    "newValue": {
+      "type": "text"
+    },
+    "user": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    },
+    "profile": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::profile.profile"
+    }
+  }
+}

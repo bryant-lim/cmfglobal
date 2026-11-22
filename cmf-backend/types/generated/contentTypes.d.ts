@@ -455,6 +455,7 @@ export interface ApiAttendeeAttendee extends Struct.CollectionTypeSchema {
       }>;
     eventName: Schema.Attribute.String;
     firstName: Schema.Attribute.String & Schema.Attribute.Required;
+    gender: Schema.Attribute.String;
     lastName: Schema.Attribute.String & Schema.Attribute.Required;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
     localizations: Schema.Attribute.Relation<
@@ -463,6 +464,7 @@ export interface ApiAttendeeAttendee extends Struct.CollectionTypeSchema {
     > &
       Schema.Attribute.Private;
     order: Schema.Attribute.Relation<'manyToOne', 'api::order.order'>;
+    passportNo: Schema.Attribute.String;
     phone: Schema.Attribute.String & Schema.Attribute.Required;
     publishedAt: Schema.Attribute.DateTime;
     referenceCode: Schema.Attribute.String & Schema.Attribute.Unique;
@@ -537,7 +539,11 @@ export interface ApiGlobalSettingGlobalSetting extends Struct.SingleTypeSchema {
     > &
       Schema.Attribute.Private;
     logo: Schema.Attribute.Media<'images' | 'files' | 'videos' | 'audios'>;
+    orderNotificationEmails: Schema.Attribute.Text;
+    profileEditEndDate: Schema.Attribute.Date;
+    profileEditStartDate: Schema.Attribute.Date;
     publishedAt: Schema.Attribute.DateTime;
+    tShirtSizes: Schema.Attribute.Component<'settings.size-option', true>;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -697,10 +703,13 @@ export interface ApiMembershipTypeMembershipType
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
+    dateFrom: Schema.Attribute.Date;
+    dateTo: Schema.Attribute.Date;
     description: Schema.Attribute.Text;
     descriptionZh: Schema.Attribute.Text;
     features: Schema.Attribute.Text;
     featuresZh: Schema.Attribute.Text;
+    gallery: Schema.Attribute.Media<'images', true>;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
     localizations: Schema.Attribute.Relation<
       'oneToMany',
@@ -711,12 +720,15 @@ export interface ApiMembershipTypeMembershipType
       'oneToMany',
       'api::membership-record.membership-record'
     >;
+    minFyc: Schema.Attribute.String;
+    minTotalIncome: Schema.Attribute.String;
     name: Schema.Attribute.String & Schema.Attribute.Required;
     nameZh: Schema.Attribute.String;
     photo: Schema.Attribute.Media<'images'>;
     priceCny: Schema.Attribute.Decimal & Schema.Attribute.Required;
     priceUsd: Schema.Attribute.Decimal & Schema.Attribute.Required;
     publishedAt: Schema.Attribute.DateTime;
+    totalReceivedAwards: Schema.Attribute.String;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -778,6 +790,7 @@ export interface ApiOrderOrder extends Struct.CollectionTypeSchema {
     > &
       Schema.Attribute.DefaultTo<'pending'>;
     paymentDetails: Schema.Attribute.JSON;
+    paymentMethod: Schema.Attribute.String;
     paymentRequestId: Schema.Attribute.String;
     publishedAt: Schema.Attribute.DateTime;
     receiptUrl: Schema.Attribute.String;
@@ -833,6 +846,46 @@ export interface ApiPaymentSettingPaymentSetting
   };
 }
 
+export interface ApiProfileAuditLogProfileAuditLog
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'profile_audit_logs';
+  info: {
+    description: 'Tracks changes made to customer member profiles';
+    displayName: 'Profile Audit Log';
+    pluralName: 'profile-audit-logs';
+    singularName: 'profile-audit-log';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    fieldName: Schema.Attribute.String;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::profile-audit-log.profile-audit-log'
+    > &
+      Schema.Attribute.Private;
+    memberEmail: Schema.Attribute.String;
+    memberId: Schema.Attribute.String;
+    memberName: Schema.Attribute.String;
+    newValue: Schema.Attribute.Text;
+    oldValue: Schema.Attribute.Text;
+    profile: Schema.Attribute.Relation<'manyToOne', 'api::profile.profile'>;
+    publishedAt: Schema.Attribute.DateTime;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    user: Schema.Attribute.Relation<
+      'manyToOne',
+      'plugin::users-permissions.user'
+    >;
+  };
+}
+
 export interface ApiProfileProfile extends Struct.CollectionTypeSchema {
   collectionName: 'profiles';
   info: {
@@ -879,7 +932,7 @@ export interface ApiProfileProfile extends Struct.CollectionTypeSchema {
       Schema.Attribute.Unique;
     portraitPhoto: Schema.Attribute.Media<'images'>;
     publishedAt: Schema.Attribute.DateTime;
-    tShirtSize: Schema.Attribute.Enumeration<['S', 'M', 'L', 'XL', 'XXL']>;
+    tShirtSize: Schema.Attribute.String;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -1416,6 +1469,7 @@ declare module '@strapi/strapi' {
       'api::membership-type.membership-type': ApiMembershipTypeMembershipType;
       'api::order.order': ApiOrderOrder;
       'api::payment-setting.payment-setting': ApiPaymentSettingPaymentSetting;
+      'api::profile-audit-log.profile-audit-log': ApiProfileAuditLogProfileAuditLog;
       'api::profile.profile': ApiProfileProfile;
       'plugin::content-releases.release': PluginContentReleasesRelease;
       'plugin::content-releases.release-action': PluginContentReleasesReleaseAction;

@@ -13,21 +13,52 @@ export default ({ strapi }) => ({
       const orderData = results[0];
       if (!orderData) return null;
 
-      // 🛑 IDEMPOTENCY CHECK 1: Is this order already paid/processed?
-      if (orderData.orderStatus === 'paid') {
-        console.log(`⚠️ Order ${orderId} is already marked as PAID. Skipping duplicate provisioning.`);
+      let paymentDetails = orderData.paymentDetails;
+      if (typeof paymentDetails === 'string') {
+        try { paymentDetails = JSON.parse(paymentDetails); } catch (e) {}
+      }
+      paymentDetails = paymentDetails || {};
+
+      // 🛑 IDEMPOTENCY CHECK 1: Is this order already paid and fully fulfilled?
+      let alreadyFulfilled = false;
+      if (orderData.type === 'ticket') {
+        const existingAttendees = await strapi.db.query('api::attendee.attendee').findMany({
+          where: { order: orderId }
+        });
+        if (existingAttendees && existingAttendees.length > 0) {
+          if (orderData.paymentMethod === 'offline') {
+            alreadyFulfilled = !!paymentDetails.ticketsSent;
+          } else {
+            alreadyFulfilled = true;
+          }
+        }
+      } else if (orderData.type === 'membership') {
+        const existingRecord = await strapi.db.query('api::membership-record.membership-record').findOne({
+          where: { order: orderId }
+        });
+        if (existingRecord) {
+          if (orderData.paymentMethod === 'offline') {
+            alreadyFulfilled = !!paymentDetails.offlinePaymentConfirmedSent;
+          } else {
+            alreadyFulfilled = true;
+          }
+        }
+      }
+
+      if (orderData.orderStatus === 'paid' && alreadyFulfilled) {
+        console.log(`⚠️ Order ${orderId} is already marked as PAID and fully fulfilled. Skipping duplicate provisioning.`);
         return orderData;
       }
 
       console.log(`📦 Order Type Detected: "${orderData.type}" for Order ID: ${orderId}`);
 
-      // 🔒 LOCK THE ORDER: Mark as paid IMMEDIATELY
-      await strapi.documents('api::order.order').update({
-        documentId: orderData.documentId,
-        data: {
-          orderStatus: 'paid',
-        }
-      });
+      // Ensure orderStatus is paid via direct DB query (avoids recursive document lifecycle loops)
+      if (orderData.orderStatus !== 'paid') {
+        await strapi.db.query('api::order.order').update({
+          where: { id: orderData.id },
+          data: { orderStatus: 'paid' }
+        });
+      }
 
       if (orderData.type === 'membership') {
         // 🛑 IDEMPOTENCY CHECK 2: Do we already have a record for this order?
@@ -37,6 +68,29 @@ export default ({ strapi }) => ({
 
         if (existingRecord) {
           console.log(`⚠️ Membership record already exists for Order ${orderId}. Skipping creation.`);
+          if (orderData.paymentMethod === 'offline' && !paymentDetails.offlinePaymentConfirmedSent) {
+            paymentDetails.offlinePaymentConfirmedSent = true;
+            await strapi.db.query('api::order.order').update({
+              where: { id: orderData.id },
+              data: { paymentDetails }
+            });
+
+            try {
+              const notificationService: any = strapi.service('api::order.notification');
+              if (notificationService?.sendOfflineAwardPaymentConfirmedEmail) {
+                await notificationService.sendOfflineAwardPaymentConfirmedEmail({
+                  applicantEmail: orderData.buyerEmail,
+                  applicantName: `${orderData.buyerFirstName} ${orderData.buyerLastName}`.trim(),
+                  awardName: orderData.membership_type?.name || existingRecord.name || 'CMF Global Award',
+                  refNo: orderData.refNo,
+                  amount: orderData.amountPaid,
+                  currency: orderData.currency || 'USD'
+                });
+              }
+            } catch (emailErr: any) {
+              console.error('❌ Failed to send offline payment confirmed email:', emailErr.message);
+            }
+          }
           return orderData;
         }
 
@@ -48,6 +102,18 @@ export default ({ strapi }) => ({
             console.error('❌ Failed to parse enrollmentData JSON:', e);
           }
         }
+        enrollmentData = enrollmentData || {};
+
+        let billing = orderData.buyerBillingAddress;
+        if (typeof billing === 'string') {
+          try {
+            billing = JSON.parse(billing);
+          } catch (e) {
+            billing = {};
+          }
+        }
+        billing = billing || {};
+
         const tempPassword = `CMF${Math.floor(10000000 + Math.random() * 89999999)}`;
         const cleanEmail = orderData.buyerEmail.toLowerCase().trim();
         
@@ -84,13 +150,21 @@ export default ({ strapi }) => ({
           console.log('✅ Existing User Credentials Updated');
         }
 
-        // 🟢 FIX: Ensure the Order is linked to this user so it shows in "My Orders"
+        // 🟢 FIX: Ensure the Order is linked to this user so it shows in "My Orders" via direct query
         if (user && !orderData.user) {
-          await strapi.documents('api::order.order').update({
-            documentId: orderData.documentId,
-            data: { user: user.id } as any
+          await strapi.db.query('api::order.order').update({
+            where: { id: orderData.id },
+            data: { user: user.id }
           });
           console.log('🔗 Order Linked to User for Dashboard Visibility');
+        }
+
+        let safeIncome: number | null = null;
+        if (enrollmentData.pastYearIncome) {
+          const parsed = parseFloat(enrollmentData.pastYearIncome);
+          if (!isNaN(parsed) && isFinite(parsed)) {
+            safeIncome = Math.min(parsed, 999999999999999);
+          }
         }
 
         if (user) {
@@ -113,12 +187,12 @@ export default ({ strapi }) => ({
                 designation: enrollmentData.designation,
                 passportNo: enrollmentData.passportNo,
                 country: enrollmentData.country,
-                pastYearIncome: enrollmentData.pastYearIncome ? parseFloat(enrollmentData.pastYearIncome) : null,
-                billingName: orderData.buyerBillingAddress.name,
-                billingEmail: orderData.buyerBillingAddress.email,
-                billingPhone: orderData.buyerBillingAddress.phone,
-                billingCountry: orderData.buyerBillingAddress.country,
-                billingAddress: orderData.buyerBillingAddress.address,
+                pastYearIncome: safeIncome,
+                billingName: billing.name || '',
+                billingEmail: billing.email || '',
+                billingPhone: billing.phone || '',
+                billingCountry: billing.country || '',
+                billingAddress: billing.address || '',
                 portraitPhoto: enrollmentData.portraitPhotoId,
                 incomeSlip: enrollmentData.incomeSlipId,
                 user: user.id
@@ -140,7 +214,7 @@ export default ({ strapi }) => ({
                 designation: enrollmentData.designation,
                 passportNo: enrollmentData.passportNo,
                 country: enrollmentData.country,
-                pastYearIncome: enrollmentData.pastYearIncome ? parseFloat(enrollmentData.pastYearIncome) : null,
+                pastYearIncome: safeIncome,
                 portraitPhoto: enrollmentData.portraitPhotoId,
                 incomeSlip: enrollmentData.incomeSlipId
               }
@@ -195,18 +269,19 @@ export default ({ strapi }) => ({
             validUntil = expiryDate.toISOString().split('T')[0];
             status = 'active';
 
-            // Also update the order for record keeping
-            await strapi.documents('api::order.order').update({
-              documentId: orderData.documentId,
+            // Also update the order for record keeping via direct query
+            await strapi.db.query('api::order.order').update({
+              where: { id: orderData.id },
               data: { validFrom, validUntil }
             });
           }
 
           // Generate the Card Pass - NOW LINKED TO THE ORDER ID
           const membershipTypeDocId = orderData.membership_type?.documentId;
+          const passYear = validFrom ? new Date(validFrom).getFullYear() : new Date().getFullYear();
           await strapi.documents('api::membership-record.membership-record').create({
             data: {
-              name: orderData.membership_type?.name,
+              name: `${passYear} - ${orderData.membership_type?.name}`,
               membershipCode: memberIdStr,
               validFrom: validFrom,
               validUntil: validUntil,
@@ -214,12 +289,16 @@ export default ({ strapi }) => ({
               membership_type: membershipTypeDocId,
               user: user.id,
               profile: profile.id,
-              order: orderData.id
+              order: orderData.documentId || orderData.id
             } as any
           });
 
           console.log('🎟️ NEW MEMBERSHIP PASS ISSUED UNDER ID:', memberIdStr);
-          await strapi.service('api::order.notification').sendWelcomeEmail(cleanEmail, tempPassword);
+          try {
+            await strapi.service('api::order.notification').sendWelcomeEmail(cleanEmail, tempPassword);
+          } catch (emailErr: any) {
+            console.error('❌ Failed to send welcome email:', emailErr.message);
+          }
         }
       } else if (orderData.type === 'ticket') {
         console.log('🎫 Provisioning Tickets for Order:', orderId);
@@ -256,11 +335,11 @@ export default ({ strapi }) => ({
           console.log('👤 New User Account Created for Ticket Buyer');
         }
 
-        // 🔗 Link Order to User
+        // 🔗 Link Order to User via direct query
         if (user && !orderData.user) {
-          await strapi.documents('api::order.order').update({
-            documentId: orderData.documentId,
-            data: { user: user.id } as any
+          await strapi.db.query('api::order.order').update({
+            where: { id: orderData.id },
+            data: { user: user.id }
           });
           console.log('🔗 Ticket Order Linked to User Account');
         }
@@ -322,6 +401,12 @@ export default ({ strapi }) => ({
              
              const eventDocId = orderData.event?.documentId;
              
+             let gender = attendee.gender;
+             if (!gender && attendee.salutation) {
+               if (attendee.salutation === 'Mr') gender = 'Male';
+               else if (attendee.salutation === 'Ms' || attendee.salutation === 'Mrs') gender = 'Female';
+             }
+
              const newAttendee = await strapi.documents('api::attendee.attendee').create({
                data: {
                  salutation: attendee.salutation || null,
@@ -330,6 +415,8 @@ export default ({ strapi }) => ({
                  email: attendee.email,
                  phone: attendee.phone,
                  companyName: attendee.companyName || '',
+                 passportNo: attendee.passportNo || null,
+                 gender: gender || null,
                  referenceCode: refCode,
                  order: orderData.id, // Order is not localized, id is fine
                  event: eventDocId    // Use documentId for localized target
@@ -340,6 +427,14 @@ export default ({ strapi }) => ({
              
              // Send Ticket Email
              await strapi.service('api::order.notification').sendTicketEmail(newAttendee.id);
+          }
+
+          if (orderData.paymentMethod === 'offline') {
+            paymentDetails.ticketsSent = true;
+            await strapi.db.query('api::order.order').update({
+              where: { id: orderData.id },
+              data: { paymentDetails }
+            });
           }
         }
       }

@@ -37,6 +37,12 @@
     "eventName": {
       "type": "string"
     },
+    "passportNo": {
+      "type": "string"
+    },
+    "gender": {
+      "type": "string"
+    },
     "order": {
       "type": "relation",
       "relation": "manyToOne",

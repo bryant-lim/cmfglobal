@@ -23,9 +23,19 @@ interface Plan {
   photo?: {
     url: string;
   };
+  gallery?: Array<{
+    id: number;
+    url: string;
+    alternativeText?: string;
+  }>;
   category?: {
     name: string;
   };
+  minTotalIncome?: string;
+  minFyc?: string;
+  totalReceivedAwards?: string;
+  dateFrom?: string;
+  dateTo?: string;
 }
 
 import MembershipDrawer from '@/components/MembershipDrawer';
@@ -148,6 +158,29 @@ export default function MembershipPage() {
                           <div className="text-[10px] font-bold text-gray-400 mt-1 uppercase tracking-tight">
                             {locale === 'cn' ? `USD ${Number(plan.priceUsd).toFixed(2)}` : `CNY ${Number(plan.priceCny).toFixed(2)}`}
                           </div>
+
+                          {/* Criteria Highlights */}
+                          {(plan.minTotalIncome || plan.minFyc || plan.totalReceivedAwards) && (
+                            <div className="mt-4 pt-3 border-t border-gray-100 space-y-1 text-[11px] font-semibold">
+                              {plan.minTotalIncome && (
+                                <div className="text-[#E63946] font-bold">
+                                  {locale === 'cn' ? `最低总收入：USD ${plan.minTotalIncome}` : `Minimum USD ${plan.minTotalIncome} Total Income to apply`}
+                                </div>
+                              )}
+                              {plan.minFyc && (
+                                <div className="text-[#E63946] font-bold">
+                                  {locale === 'cn' ? `最低首年佣金 (FYC)：USD ${plan.minFyc}` : `Minimum USD ${plan.minFyc} FYC to apply`}
+                                </div>
+                              )}
+                              {plan.totalReceivedAwards && (
+                                <div className="text-[#E63946] font-bold">
+                                  {locale === 'cn'
+                                    ? `今年已有 ${plan.totalReceivedAwards} 位会员荣获此奖项`
+                                    : `${plan.totalReceivedAwards} members received ${plan.name} award this year`}
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         <ul className="space-y-3 mb-8 flex-1">

@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { 
   Home, User, Mail, Phone, MapPin, Building, 
-  Save, Lock, CheckCircle2, AlertCircle, Eye, EyeOff 
+  Save, Lock, CheckCircle2, AlertCircle, Eye, EyeOff, Camera
 } from 'lucide-react';
 import { getFullImageUrl } from '@/lib/api';
 import ImageCropper from '@/components/ImageCropper';
@@ -39,14 +39,56 @@ export default function ProfilePage() {
   const [pwData, setPwData] = useState({ currentPassword: '', password: '', passwordConfirmation: '' });
   const [pwLoading, setPwLoading] = useState(false);
   const [showPw, setShowPw] = useState({ current: false, new: false, confirm: false });
+  const [availableSizes, setAvailableSizes] = useState<string[]>(['S', 'M', 'L', 'XL', 'XXL']);
+  const [globalSettings, setGlobalSettings] = useState<any>(null);
 
   const router = useRouter();
   const params = useParams();
   const locale = params.locale || 'en';
   const strapiUrl = process.env.NEXT_PUBLIC_STRAPI_URL || 'http://localhost:1339';
 
+  const isProfileEditOpen = (() => {
+    if (!globalSettings) return true;
+    const now = new Date();
+    if (globalSettings.profileEditStartDate) {
+      const start = new Date(globalSettings.profileEditStartDate);
+      start.setHours(0, 0, 0, 0);
+      if (now < start) return false;
+    }
+    if (globalSettings.profileEditEndDate) {
+      const end = new Date(globalSettings.profileEditEndDate);
+      end.setHours(23, 59, 59, 999);
+      if (now > end) return false;
+    }
+    return true;
+  })();
+
   useEffect(() => {
     fetchProfile();
+    fetch(`${strapiUrl}/api/global-setting?populate=*`)
+      .then((res) => res.json())
+      .then((json) => {
+        if (json?.data) {
+          setGlobalSettings(json.data);
+        }
+        const rawSizes = json?.data?.tShirtSizes;
+        if (rawSizes) {
+          let sizes: string[] = [];
+          if (Array.isArray(rawSizes)) {
+            sizes = rawSizes
+              .map((item: any) => (typeof item === 'string' ? item : item.size || item.name || ''))
+              .map((s: string) => s.trim())
+              .filter(Boolean);
+          } else if (typeof rawSizes === 'string') {
+            sizes = rawSizes
+              .split(',')
+              .map((s: string) => s.trim())
+              .filter(Boolean);
+          }
+          if (sizes.length > 0) setAvailableSizes(sizes);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const fetchProfile = async () => {
@@ -76,6 +118,15 @@ export default function ProfilePage() {
 
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isProfileEditOpen) {
+      setMessage({ 
+        type: 'error', 
+        text: locale === 'cn' 
+          ? '会员资料修改窗口已截止，如需修改请联系负责人。' 
+          : 'Profile editing is closed. Please contact Person-In-Charge (PIC) to update your details.' 
+      });
+      return;
+    }
     setSaving(true);
     setMessage(null);
 
@@ -215,7 +266,7 @@ export default function ProfilePage() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-10 pb-20 px-4 animate-in fade-in duration-700">
+    <div className="max-w-5xl mx-auto space-y-10 pb-20 px-4 animate-in fade-in duration-700">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-black text-gray-900 tracking-tight">{t('profile.editProfile')}<span className="text-[#E63946]">.</span></h1>
@@ -234,55 +285,98 @@ export default function ProfilePage() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">
-        <div className="space-y-6">
-           <div className="bg-white p-6 rounded-[2.5rem] border border-gray-100 shadow-sm space-y-4 text-center">
-              <h3 className="text-xs font-black uppercase tracking-widest text-gray-400">{t('labels.uploadPortrait')}</h3>
-              {profile?.portraitPhoto ? (
-                <div className="space-y-4 py-4">
-                  <div className="w-32 h-32 rounded-2xl overflow-hidden border-2 border-gray-100 shadow-sm mx-auto bg-white flex items-center justify-center">
-                    <img 
-                      src={portraitPhotoPreview} 
-                      alt="Portrait" 
-                      className="w-full h-full object-cover" 
-                    />
-                  </div>
-                  <p className="text-[10px] font-black uppercase text-gray-500 tracking-wider">
-                    {t('profile.photoUploaded')}
-                  </p>
-                  <p className="text-[9px] font-bold text-gray-400 uppercase leading-relaxed px-4">
-                    {t('profile.photoImmutable')}
+      {!isProfileEditOpen && (
+        <div className="p-5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 flex items-start gap-4 shadow-sm animate-in fade-in duration-300">
+          <AlertCircle className="w-6 h-6 text-amber-600 shrink-0 mt-0.5" />
+          <div className="space-y-1.5 text-xs">
+            <h4 className="font-black text-sm uppercase tracking-tight text-amber-900">
+              {locale === 'cn' ? '会员资料修改窗口已截止' : 'Profile Editing Window is Closed'}
+            </h4>
+            <p className="text-amber-800 leading-relaxed">
+              {locale === 'cn'
+                ? '如需修改或更新您的会员资料与照片，请联系负责人员进行办理：'
+                : 'To update your personal details or portrait photo, please contact the Person-In-Charge (PIC):'}
+            </p>
+            <div className="pt-2 flex flex-col sm:flex-row gap-3 font-semibold text-amber-900">
+              <div className="bg-amber-100/70 px-3 py-1.5 rounded-lg">
+                <strong>Rita:</strong> <a href="mailto:514766848@qq.com" className="underline hover:text-black">514766848@qq.com</a> | +86 18311461741
+              </div>
+              <div className="bg-amber-100/70 px-3 py-1.5 rounded-lg">
+                <strong>Grace:</strong> <a href="mailto:cmf.internationalmarketing@gmail.com" className="underline hover:text-black">cmf.internationalmarketing@gmail.com</a> | +6012-9777148
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <div className="lg:col-span-5 space-y-6">
+           <div className={`bg-white p-6 sm:p-7 rounded-[2.5rem] border border-gray-100 shadow-sm space-y-5 ${!isProfileEditOpen ? 'opacity-80' : ''}`}>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center space-x-3">
+                  <Camera size={18} className="text-[#E63946]" />
+                  <h4 className="text-sm font-black uppercase tracking-tight text-gray-900">
+                    {t('labels.uploadPortrait')}
+                  </h4>
+                </div>
+                <div className="text-[10px] font-black text-gray-400 uppercase tracking-widest">
+                  3:4 Ratio Required
+                </div>
+              </div>
+
+              {/* Instruction text requested */}
+              <p className="text-xs font-medium text-gray-500 leading-relaxed text-left">
+                {locale === 'cn'
+                  ? '请上传高清半身照。照片将用于得奖者个人海报制作。仅限 JPG 及 PNG 格式，最大 10MB。'
+                  : "Kindly upload the HD half body. Photo will be used for achiever's poster. Limit it to JPG and PNG, max 10MB."}
+              </p>
+
+              {/* Sample Reference Image */}
+              <div className="p-4 bg-gray-50 border border-gray-100 rounded-2xl flex items-center gap-4 text-left">
+                <div className="w-16 h-20 rounded-xl overflow-hidden bg-gray-200 shrink-0 border border-gray-200">
+                  <img
+                    src="/images/sample-portrait.jpg"
+                    alt="Sample Portrait"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div className="text-left space-y-1">
+                  <span className="text-xs font-black uppercase tracking-wider text-gray-800 block">
+                    {locale === 'cn' ? '标准半身照参考示例' : 'Sample Portrait Reference'}
+                  </span>
+                  <p className="text-[11px] text-gray-500 font-medium leading-normal">
+                    {locale === 'cn'
+                      ? '请穿着正装，正面向前，五官清晰，背景简洁。'
+                      : 'Professional business attire, front facing, clear facial features, plain background.'}
                   </p>
                 </div>
-              ) : (
-                <>
-                  <ImageCropper 
-                    onCropComplete={(blob) => {
-                      setPortraitPhoto(blob);
-                      if (portraitPhotoPreview && portraitPhotoPreview.startsWith('blob:')) {
-                        URL.revokeObjectURL(portraitPhotoPreview);
-                      }
-                      setPortraitPhotoPreview(URL.createObjectURL(blob));
-                    }} 
-                    onClear={() => {
-                      setPortraitPhoto(null);
-                      if (portraitPhotoPreview && portraitPhotoPreview.startsWith('blob:')) {
-                        URL.revokeObjectURL(portraitPhotoPreview);
-                      }
-                      setPortraitPhotoPreview('');
-                    }}
-                    initialImage={portraitPhotoPreview}
-                  />
-                  <p className="text-[9px] font-bold text-gray-400 uppercase leading-relaxed">
-                    {t('profile.photoInfo')}
-                  </p>
-                </>
-              )}
+              </div>
+
+              {/* Interactive 3:4 Cropper & Preview */}
+              <div className={`relative ${!isProfileEditOpen ? 'pointer-events-none opacity-60' : ''}`}>
+                <ImageCropper 
+                  onCropComplete={(blob) => {
+                    setPortraitPhoto(blob);
+                    if (portraitPhotoPreview && portraitPhotoPreview.startsWith('blob:')) {
+                      URL.revokeObjectURL(portraitPhotoPreview);
+                    }
+                    setPortraitPhotoPreview(URL.createObjectURL(blob));
+                  }} 
+                  onClear={() => {
+                    setPortraitPhoto(null);
+                    if (portraitPhotoPreview && portraitPhotoPreview.startsWith('blob:')) {
+                      URL.revokeObjectURL(portraitPhotoPreview);
+                    }
+                    setPortraitPhotoPreview('');
+                  }}
+                  initialImage={portraitPhotoPreview}
+                />
+              </div>
            </div>
         </div>
 
-        <div className="lg:col-span-2 space-y-8">
-           <form onSubmit={handleUpdateProfile} className="bg-white p-8 rounded-[2.5rem] border border-gray-100 shadow-sm space-y-6">
+        <div className="lg:col-span-7 space-y-8">
+           <form onSubmit={handleUpdateProfile} className={`bg-white p-8 rounded-[2.5rem] border border-gray-100 shadow-sm space-y-6 ${!isProfileEditOpen ? 'opacity-90' : ''}`}>
               <div className="flex items-center gap-3 pb-4 border-b border-gray-50 mb-4">
                  <User size={18} className="text-[#E63946]" />
                  <h2 className="text-sm font-black uppercase tracking-tight text-gray-900">{t('profile.personalId')}</h2>
@@ -292,17 +386,19 @@ export default function ProfilePage() {
                  <div className="space-y-2">
                     <label className="text-[10px] font-black uppercase text-gray-400 ml-1">{t('labels.firstName')}</label>
                     <input 
+                      disabled={!isProfileEditOpen}
                       value={profile.firstName || ''} 
                       onChange={(e) => setProfile({...profile, firstName: e.target.value})}
-                      className="w-full px-5 py-3.5 bg-gray-50 border-none rounded-2xl focus:ring-2 focus:ring-red-100 outline-none transition-all font-bold text-sm"
+                      className={`w-full px-5 py-3.5 border-none rounded-2xl focus:ring-2 focus:ring-red-100 outline-none transition-all font-bold text-sm ${!isProfileEditOpen ? 'bg-gray-100/70 text-gray-500 cursor-not-allowed' : 'bg-gray-50'}`}
                     />
                  </div>
                  <div className="space-y-2">
                     <label className="text-[10px] font-black uppercase text-gray-400 ml-1">{t('labels.lastName')}</label>
                     <input 
+                      disabled={!isProfileEditOpen}
                       value={profile.lastName || ''} 
                       onChange={(e) => setProfile({...profile, lastName: e.target.value})}
-                      className="w-full px-5 py-3.5 bg-gray-50 border-none rounded-2xl focus:ring-2 focus:ring-red-100 outline-none transition-all font-bold text-sm"
+                      className={`w-full px-5 py-3.5 border-none rounded-2xl focus:ring-2 focus:ring-red-100 outline-none transition-all font-bold text-sm ${!isProfileEditOpen ? 'bg-gray-100/70 text-gray-500 cursor-not-allowed' : 'bg-gray-50'}`}
                     />
                  </div>
               </div>
@@ -310,9 +406,10 @@ export default function ProfilePage() {
               <div className="space-y-2">
                  <label className="text-[10px] font-black uppercase text-gray-400 ml-1">{t('labels.chineseName')}</label>
                  <input 
+                   disabled={!isProfileEditOpen}
                    value={profile.chineseName || ''} 
                    onChange={(e) => setProfile({...profile, chineseName: e.target.value})}
-                   className="w-full px-5 py-3.5 bg-gray-50 border-none rounded-2xl focus:ring-2 focus:ring-red-100 outline-none transition-all font-bold text-sm"
+                   className={`w-full px-5 py-3.5 border-none rounded-2xl focus:ring-2 focus:ring-red-100 outline-none transition-all font-bold text-sm ${!isProfileEditOpen ? 'bg-gray-100/70 text-gray-500 cursor-not-allowed' : 'bg-gray-50'}`}
                    placeholder={t('placeholders.chineseName')}
                  />
               </div>
@@ -331,9 +428,10 @@ export default function ProfilePage() {
                     <div className="relative">
                        <Phone size={14} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-300" />
                        <input 
+                         disabled={!isProfileEditOpen}
                          value={profile.phone || ''} 
                          onChange={(e) => setProfile({...profile, phone: e.target.value})}
-                         className="w-full pl-10 pr-4 py-3.5 bg-gray-50 border-none rounded-2xl focus:ring-2 focus:ring-red-100 outline-none transition-all font-bold text-sm"
+                         className={`w-full pl-10 pr-4 py-3.5 border-none rounded-2xl focus:ring-2 focus:ring-red-100 outline-none transition-all font-bold text-sm ${!isProfileEditOpen ? 'bg-gray-100/70 text-gray-500 cursor-not-allowed' : 'bg-gray-50'}`}
                        />
                     </div>
                  </div>
@@ -342,9 +440,10 @@ export default function ProfilePage() {
                     <div className="relative">
                        <MapPin size={14} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-300" />
                        <input 
+                         disabled={!isProfileEditOpen}
                          value={profile.country || ''} 
                          onChange={(e) => setProfile({...profile, country: e.target.value})}
-                         className="w-full pl-10 pr-4 py-3.5 bg-gray-50 border-none rounded-2xl focus:ring-2 focus:ring-red-100 outline-none transition-all font-bold text-sm"
+                         className={`w-full pl-10 pr-4 py-3.5 border-none rounded-2xl focus:ring-2 focus:ring-red-100 outline-none transition-all font-bold text-sm ${!isProfileEditOpen ? 'bg-gray-100/70 text-gray-500 cursor-not-allowed' : 'bg-gray-50'}`}
                        />
                     </div>
                  </div>
@@ -356,18 +455,20 @@ export default function ProfilePage() {
                     <div className="relative">
                        <Building size={14} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-300" />
                        <input 
+                         disabled={!isProfileEditOpen}
                          value={profile.companyName || ''} 
                          onChange={(e) => setProfile({...profile, companyName: e.target.value})}
-                         className="w-full pl-10 pr-4 py-3.5 bg-gray-50 border-none rounded-2xl focus:ring-2 focus:ring-red-100 outline-none transition-all font-bold text-sm"
+                         className={`w-full pl-10 pr-4 py-3.5 border-none rounded-2xl focus:ring-2 focus:ring-red-100 outline-none transition-all font-bold text-sm ${!isProfileEditOpen ? 'bg-gray-100/70 text-gray-500 cursor-not-allowed' : 'bg-gray-50'}`}
                        />
                     </div>
                  </div>
                  <div className="space-y-2">
                     <label className="text-[10px] font-black uppercase text-gray-400 ml-1">{t('labels.designation')}</label>
                     <input 
+                      disabled={!isProfileEditOpen}
                       value={profile.designation || ''} 
                       onChange={(e) => setProfile({...profile, designation: e.target.value})}
-                      className="w-full px-5 py-3.5 bg-gray-50 border-none rounded-2xl focus:ring-2 focus:ring-red-100 outline-none transition-all font-bold text-sm"
+                      className={`w-full px-5 py-3.5 border-none rounded-2xl focus:ring-2 focus:ring-red-100 outline-none transition-all font-bold text-sm ${!isProfileEditOpen ? 'bg-gray-100/70 text-gray-500 cursor-not-allowed' : 'bg-gray-50'}`}
                     />
                  </div>
               </div>
@@ -377,10 +478,11 @@ export default function ProfilePage() {
                   <div className="relative">
                     <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 font-bold text-sm">USD</span>
                     <input 
+                      disabled={!isProfileEditOpen}
                       type="number"
                       value={profile.pastYearIncome || ''} 
                       onChange={(e) => setProfile({...profile, pastYearIncome: e.target.value})}
-                      className="w-full pl-14 pr-4 py-3.5 bg-gray-50 border-none rounded-2xl focus:ring-2 focus:ring-red-100 outline-none transition-all font-bold text-sm"
+                      className={`w-full pl-14 pr-4 py-3.5 border-none rounded-2xl focus:ring-2 focus:ring-red-100 outline-none transition-all font-bold text-sm ${!isProfileEditOpen ? 'bg-gray-100/70 text-gray-500 cursor-not-allowed' : 'bg-gray-50'}`}
                       placeholder="0.00"
                     />
                   </div>
@@ -390,9 +492,10 @@ export default function ProfilePage() {
                  <div className="space-y-2">
                     <label className="text-[10px] font-black uppercase text-gray-400 ml-1">{t('labels.gender')}</label>
                     <select 
+                      disabled={!isProfileEditOpen}
                       value={profile.gender || ''} 
                       onChange={(e) => setProfile({...profile, gender: e.target.value})}
-                      className="w-full px-5 py-3.5 bg-gray-50 border-none rounded-2xl focus:ring-2 focus:ring-red-100 outline-none transition-all font-bold text-sm"
+                      className={`w-full px-5 py-3.5 border-none rounded-2xl focus:ring-2 focus:ring-red-100 outline-none transition-all font-bold text-sm ${!isProfileEditOpen ? 'bg-gray-100/70 text-gray-500 cursor-not-allowed' : 'bg-gray-50'}`}
                     >
                       <option value="">{t('labels.gender')}</option>
                       <option value="Male">{t('labels.male')}</option>
@@ -402,27 +505,38 @@ export default function ProfilePage() {
                  <div className="space-y-2">
                     <label className="text-[10px] font-black uppercase text-gray-400 ml-1">{t('labels.tShirtSize')}</label>
                     <select 
+                      disabled={!isProfileEditOpen}
                       value={profile.tShirtSize || ''} 
                       onChange={(e) => setProfile({...profile, tShirtSize: e.target.value})}
-                      className="w-full px-5 py-3.5 bg-gray-50 border-none rounded-2xl focus:ring-2 focus:ring-red-100 outline-none transition-all font-bold text-sm"
+                      className={`w-full px-5 py-3.5 border-none rounded-2xl focus:ring-2 focus:ring-red-100 outline-none transition-all font-bold text-sm ${!isProfileEditOpen ? 'bg-gray-100/70 text-gray-500 cursor-not-allowed' : 'bg-gray-50'}`}
                     >
                        <option value="">{t('labels.tShirtSize')}</option>
-                       <option value="S">S</option>
-                       <option value="M">M</option>
-                       <option value="L">L</option>
-                       <option value="XL">XL</option>
-                       <option value="XXL">XXL</option>
+                       {availableSizes.map((size) => (
+                         <option key={size} value={size}>
+                           {size}
+                         </option>
+                       ))}
                     </select>
                  </div>
               </div>
 
               <div className="pt-4">
-                 <button 
-                  disabled={saving}
-                  className="w-full py-4 bg-black text-white rounded-2xl text-[11px] font-black uppercase tracking-[0.2em] flex items-center justify-center gap-3 hover:bg-[#E63946] transition-all shadow-xl shadow-gray-200"
-                 >
-                   {saving ? commonT('loading') : <><Save size={16} /> {t('profile.saveChanges')}</>}
-                 </button>
+                 {!isProfileEditOpen ? (
+                   <button 
+                     type="button"
+                     disabled
+                     className="w-full py-4 bg-gray-200 text-gray-400 rounded-2xl text-[11px] font-black uppercase tracking-[0.2em] flex items-center justify-center gap-3 cursor-not-allowed shadow-none"
+                   >
+                     <Lock size={16} /> {locale === 'cn' ? '资料修改已截止' : 'Profile Editing Closed'}
+                   </button>
+                 ) : (
+                   <button 
+                    disabled={saving}
+                    className="w-full py-4 bg-black text-white rounded-2xl text-[11px] font-black uppercase tracking-[0.2em] flex items-center justify-center gap-3 hover:bg-[#E63946] transition-all shadow-xl shadow-gray-200"
+                   >
+                     {saving ? commonT('loading') : <><Save size={16} /> {t('profile.saveChanges')}</>}
+                   </button>
+                 )}
               </div>
            </form>
 

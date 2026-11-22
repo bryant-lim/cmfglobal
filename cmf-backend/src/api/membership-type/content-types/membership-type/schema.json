@@ -65,6 +65,29 @@
       "relation": "oneToMany",
       "target": "api::membership-record.membership-record",
       "mappedBy": "membership_type"
+    },
+    "dateFrom": {
+      "type": "date"
+    },
+    "dateTo": {
+      "type": "date"
+    },
+    "gallery": {
+      "type": "media",
+      "multiple": true,
+      "required": false,
+      "allowedTypes": [
+        "images"
+      ]
+    },
+    "minTotalIncome": {
+      "type": "string"
+    },
+    "minFyc": {
+      "type": "string"
+    },
+    "totalReceivedAwards": {
+      "type": "string"
     }
   }
 }

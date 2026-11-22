@@ -29,6 +29,20 @@
     },
     "youtubeVideo3": {
       "type": "string"
+    },
+    "tShirtSizes": {
+      "type": "component",
+      "repeatable": true,
+      "component": "settings.size-option"
+    },
+    "orderNotificationEmails": {
+      "type": "text"
+    },
+    "profileEditStartDate": {
+      "type": "date"
+    },
+    "profileEditEndDate": {
+      "type": "date"
     }
   }
 }

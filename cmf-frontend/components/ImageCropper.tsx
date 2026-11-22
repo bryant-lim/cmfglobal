@@ -45,6 +45,15 @@ export default function ImageCropper({
 
   const onSelectFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
+      const file = e.target.files[0];
+      if (!['image/jpeg', 'image/png', 'image/jpg'].includes(file.type)) {
+        alert('Please select a JPG or PNG image.');
+        return;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        alert('Image file size exceeds 10MB limit.');
+        return;
+      }
       setCrop(undefined);
       setCompletedCrop(undefined);
       setIsConfirmed(false);
@@ -53,7 +62,7 @@ export default function ImageCropper({
         setImgSrc(reader.result?.toString() || '');
         setPreviewUrl('');
       });
-      reader.readAsDataURL(e.target.files[0]);
+      reader.readAsDataURL(file);
     }
   };
 
@@ -189,7 +198,7 @@ export default function ImageCropper({
           </div>
           <div className="text-sm font-black text-gray-900">Upload Photo</div>
           <div className="text-[10px] text-gray-400 font-bold uppercase tracking-widest">3:4 Aspect Ratio Recommended</div>
-          <input type="file" className="hidden" accept="image/*" onChange={onSelectFile} />
+          <input type="file" className="hidden" accept="image/jpeg,image/png,image/jpg" onChange={onSelectFile} />
         </label>
       )}
     </div>

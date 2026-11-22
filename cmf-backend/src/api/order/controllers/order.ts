@@ -1,4 +1,5 @@
 import { factories } from '@strapi/strapi';
+const bcrypt = require('bcryptjs');
 
 function deduceCountryFromPhone(phone?: string, currency?: string): string | null {
   if (!phone) {
@@ -84,12 +85,21 @@ export default factories.createCoreController('api::order.order', ({ strapi }) =
   async enroll(ctx) {
     try {
       const { body } = ctx.request as any;
-      const { planId, formData, files, currency } = body;
+      const { planId, formData, files, currency, paymentMethod } = body;
+      const isOffline = paymentMethod === 'offline';
 
       if (!planId) return ctx.badRequest('Missing Membership Plan ID');
 
       const plan: any = await strapi.documents('api::membership-type.membership-type').findOne({ documentId: planId });
       if (!plan) return ctx.badRequest('Invalid membership plan selected');
+
+      const now = new Date();
+      if (plan.dateFrom && now < new Date(plan.dateFrom)) {
+        return ctx.badRequest('Applications for this membership are not yet open');
+      }
+      if (plan.dateTo && now > new Date(plan.dateTo + 'T23:59:59')) {
+        return ctx.badRequest('Applications for this membership have closed');
+      }
 
       let settings: any = { adminTaxPercentage: 0 };
       try {
@@ -100,12 +110,120 @@ export default factories.createCoreController('api::order.order', ({ strapi }) =
       const currencyCode = currency || 'USD';
       const isCny = currencyCode === 'CNY';
       const subtotal = isCny ? (plan.priceCny || 0) : (plan.priceUsd || 0);
-      const taxAmount = (subtotal * (settings?.adminTaxPercentage || 0) / 100);
+      const taxAmount = isOffline ? 0 : (subtotal * (settings?.adminTaxPercentage || 0) / 100);
       const totalAmount = subtotal + taxAmount;
 
       const refNo = `ENR-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
-      const user = await (this as any)._getUser(ctx);
+      let user = await (this as any)._getUser(ctx);
+      let tempPassword: string | null = null;
+      const cleanEmail = formData.email ? formData.email.toLowerCase().trim() : '';
+
+      if (!user && cleanEmail) {
+        user = await strapi.query('plugin::users-permissions.user').findOne({
+          where: { email: cleanEmail }
+        });
+
+        if (!user) {
+          tempPassword = `CMF${Math.floor(10000000 + Math.random() * 89999999)}`;
+          const roles = await strapi.db.query('plugin::users-permissions.role').findMany({
+            where: { type: 'authenticated' }
+          });
+          const roleId = roles[0]?.id || 1;
+          const salt = await bcrypt.genSalt(10);
+          const hashedPassword = await bcrypt.hash(tempPassword, salt);
+
+          user = await strapi.query('plugin::users-permissions.user').create({
+            data: {
+              username: cleanEmail,
+              email: cleanEmail,
+              password: hashedPassword,
+              confirmed: true,
+              role: roleId,
+              mustChangePassword: true
+            }
+          });
+          console.log(`👤 New User Account Created for Applicant: ${cleanEmail}`);
+        }
+      }
+
+      // Ensure profile exists for the applicant
+      let profile: any = null;
+      if (user) {
+        profile = await strapi.db.query('api::profile.profile').findOne({
+          where: { user: user.id }
+        });
+
+        let safeIncome: number | null = null;
+        if (formData.pastYearIncome) {
+          const parsed = parseFloat(formData.pastYearIncome);
+          if (!isNaN(parsed) && isFinite(parsed)) {
+            safeIncome = Math.min(parsed, 999999999999999);
+          }
+        }
+
+        if (!profile) {
+          const allProfiles: any = await strapi.db.query('api::profile.profile').findMany({
+            where: { memberId: { $null: false } }
+          });
+          let nextNumber = 1;
+          allProfiles.forEach((p: any) => {
+            const match = p.memberId?.match(/CMF-(\d+)/);
+            if (match) {
+              const num = parseInt(match[1], 10);
+              if (num >= nextNumber) nextNumber = num + 1;
+            }
+          });
+          const memberIdStr = `CMF-${nextNumber.toString().padStart(6, '0')}`;
+
+          profile = await strapi.db.query('api::profile.profile').create({
+            data: {
+              memberId: memberIdStr,
+              firstName: formData.firstName,
+              lastName: formData.lastName,
+              chineseName: formData.chineseName || '',
+              email: cleanEmail,
+              phone: formData.phone,
+              gender: formData.gender || '',
+              tShirtSize: formData.tShirtSize || '',
+              companyName: formData.companyName || '',
+              designation: formData.designation || '',
+              passportNo: formData.passportNo || '',
+              country: formData.country || '',
+              pastYearIncome: safeIncome,
+              billingName: formData.billingName || '',
+              billingEmail: formData.billingEmail || '',
+              billingPhone: formData.billingPhone || '',
+              billingCountry: formData.billingCountry || '',
+              billingAddress: formData.billingAddress || '',
+              portraitPhoto: files?.portraitPhotoId || null,
+              incomeSlip: files?.incomeSlipId || null,
+              user: user.id
+            }
+          });
+          console.log(`👤 New Member Profile Created: ${profile.memberId}`);
+        } else {
+          await strapi.db.query('api::profile.profile').update({
+            where: { id: profile.id },
+            data: {
+              firstName: formData.firstName,
+              lastName: formData.lastName,
+              chineseName: formData.chineseName || profile.chineseName,
+              phone: formData.phone || profile.phone,
+              gender: formData.gender || profile.gender,
+              tShirtSize: formData.tShirtSize || profile.tShirtSize,
+              companyName: formData.companyName || profile.companyName,
+              designation: formData.designation || profile.designation,
+              passportNo: formData.passportNo || profile.passportNo,
+              country: formData.country || profile.country,
+              pastYearIncome: safeIncome !== null ? safeIncome : profile.pastYearIncome,
+              portraitPhoto: files?.portraitPhotoId || profile.portraitPhoto,
+              incomeSlip: files?.incomeSlipId || profile.incomeSlip
+            }
+          });
+        }
+      }
+
       const order: any = await strapi.documents('api::order.order').create({
         data: {
           user: user?.id || null,
@@ -114,6 +232,7 @@ export default factories.createCoreController('api::order.order', ({ strapi }) =
           adminTaxAmount: taxAmount,
           currency: currencyCode,
           orderStatus: 'pending',
+          paymentMethod: isOffline ? 'offline' : 'hitpay',
           type: 'membership',
           membership_type: plan.documentId,
           buyerFirstName: formData.firstName,
@@ -136,11 +255,65 @@ export default factories.createCoreController('api::order.order', ({ strapi }) =
              designation: formData.designation,
              country: formData.country,
              pastYearIncome: formData.pastYearIncome,
-             portraitPhotoId: files.portraitPhotoId,
-             incomeSlipId: files.incomeSlipId
+             portraitPhotoId: files?.portraitPhotoId,
+             incomeSlipId: files?.incomeSlipId
           }
         } as any,
       });
+
+      // Immediately create Membership Record with pending_approval so applicant sees it in wallet
+      if (user && profile) {
+        const recordYear = plan.dateFrom ? new Date(plan.dateFrom).getFullYear() : new Date().getFullYear();
+        await strapi.documents('api::membership-record.membership-record').create({
+          data: {
+            name: `${recordYear} - ${plan.name}`,
+            membershipCode: profile.memberId,
+            membershipStatus: 'pending_approval',
+            membership_type: plan.documentId,
+            user: user.id,
+            profile: profile.id,
+            order: order.documentId || order.id
+          } as any
+        });
+      }
+
+      // Dispatch Admin Notification for the new order
+      setImmediate(async () => {
+        try {
+          const notificationService: any = strapi.service('api::order.notification');
+          if (notificationService?.sendAdminOrderNotification) {
+            await notificationService.sendAdminOrderNotification(order);
+          }
+        } catch (e: any) {
+          console.error('Failed to send admin order notification:', e.message);
+        }
+      });
+
+      if (isOffline) {
+        console.log(`✨ SUCCESS: Offline Membership Order Created: ${order.refNo} (ID: ${order.id})`);
+        
+        // Dispatch Offline Award Application Received Email to Applicant
+        setImmediate(async () => {
+          try {
+            const notificationService: any = strapi.service('api::order.notification');
+            if (notificationService?.sendOfflineAwardApplicationReceivedEmail) {
+              await notificationService.sendOfflineAwardApplicationReceivedEmail({
+                applicantEmail: formData.email,
+                applicantName: `${formData.firstName} ${formData.lastName}`.trim(),
+                awardName: plan.name,
+                refNo: order.refNo,
+                amount: totalAmount,
+                currency: currencyCode,
+                tempPassword
+              });
+            }
+          } catch (e: any) {
+            console.error('Failed to send offline award application email:', e.message);
+          }
+        });
+
+        return { offline: true, orderRef: refNo, success: true };
+      }
 
       const hitpayService: any = strapi.service('api::order.hitpay');
       const payment = await hitpayService.createPaymentRequest(totalAmount, currencyCode, refNo, {
@@ -231,7 +404,8 @@ export default factories.createCoreController('api::order.order', ({ strapi }) =
     try {
       console.log('💳 [TICKET CHECKOUT] Route Accessed. Auth User:', ctx.state.user?.id || 'GUEST');
       const { body } = ctx.request as any;
-      const { eventId, tierId, quantity, buyerInfo, attendees, currency } = body;
+      const { eventId, tierId, quantity, buyerInfo, attendees, currency, paymentMethod } = body;
+      const isOffline = paymentMethod === 'offline';
 
       if (!eventId || !tierId || !quantity) {
         return ctx.badRequest('Missing event/tier/quantity');
@@ -269,13 +443,63 @@ export default factories.createCoreController('api::order.order', ({ strapi }) =
       const isCny = currencyCode === 'CNY';
       const ticketPrice = isCny ? (tier.priceCny || tier.price_cny || 0) : (tier.priceUsd || tier.price_usd || 0);
       const subtotal = ticketPrice * quantity;
-      const taxAmount = subtotal * (settings?.adminTaxPercentage || 0) / 100;
+      const taxAmount = isOffline ? 0 : (subtotal * (settings?.adminTaxPercentage || 0) / 100);
       const totalAmount = subtotal + taxAmount;
 
       const refNo = `TKT-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
-      const user = await (this as any)._getUser(ctx);
-      console.log('💳 [TICKET CHECKOUT] Route Accessed. Resolved User ID:', user?.id || 'GUEST');
+      let user = await (this as any)._getUser(ctx);
+      let tempPassword: string | null = null;
+      const cleanEmail = buyerInfo.email ? buyerInfo.email.toLowerCase().trim() : '';
+
+      if (!user && cleanEmail) {
+        user = await strapi.query('plugin::users-permissions.user').findOne({
+          where: { email: cleanEmail }
+        });
+
+        if (!user) {
+          tempPassword = `CMF${Math.floor(10000000 + Math.random() * 89999999)}`;
+          const roles = await strapi.db.query('plugin::users-permissions.role').findMany({
+            where: { type: 'authenticated' }
+          });
+          const roleId = roles[0]?.id || 1;
+          const salt = await bcrypt.genSalt(10);
+          const hashedPassword = await bcrypt.hash(tempPassword, salt);
+
+          user = await strapi.query('plugin::users-permissions.user').create({
+            data: {
+              username: cleanEmail,
+              email: cleanEmail,
+              password: hashedPassword,
+              confirmed: true,
+              role: roleId,
+              mustChangePassword: true
+            }
+          });
+          console.log(`👤 New User Account Created for Ticket Buyer: ${cleanEmail}`);
+        }
+      }
+
+      if (user) {
+        let profile = await strapi.db.query('api::profile.profile').findOne({
+          where: { user: user.id }
+        });
+        if (!profile) {
+          profile = await strapi.db.query('api::profile.profile').create({
+            data: {
+              firstName: buyerInfo.firstName,
+              lastName: buyerInfo.lastName,
+              email: cleanEmail,
+              phone: buyerInfo.phone,
+              companyName: buyerInfo.companyName || 'Individual',
+              country: buyerInfo.billingCountry || 'N/A',
+              billingAddress: typeof buyerInfo.billingAddress === 'string' ? buyerInfo.billingAddress : (buyerInfo.billingAddress?.address || ''),
+              user: user.id
+            }
+          });
+          console.log(`👤 New Profile Created for Ticket Buyer: ${profile.id}`);
+        }
+      }
       
       const order: any = await strapi.documents('api::order.order').create({
         data: {
@@ -285,6 +509,7 @@ export default factories.createCoreController('api::order.order', ({ strapi }) =
           adminTaxAmount: taxAmount,
           currency: currencyCode,
           orderStatus: 'pending',
+          paymentMethod: isOffline ? 'offline' : 'hitpay',
           type: 'ticket',
           event: event.documentId,
           buyerFirstName: buyerInfo.firstName,
@@ -309,6 +534,46 @@ export default factories.createCoreController('api::order.order', ({ strapi }) =
       });
 
       console.log(`✨ SUCCESS: Unique Order Created: ${order.refNo} (ID: ${order.id})`);
+
+      // Dispatch Admin Notification for the ticket order
+      setImmediate(async () => {
+        try {
+          const notificationService: any = strapi.service('api::order.notification');
+          if (notificationService?.sendAdminOrderNotification) {
+            await notificationService.sendAdminOrderNotification(order);
+          }
+        } catch (e: any) {
+          console.error('Failed to send admin order notification:', e.message);
+        }
+      });
+
+      if (isOffline) {
+        console.log(`✨ SUCCESS: Offline Ticket Order Created: ${order.refNo}`);
+
+        // Dispatch Offline Ticket Purchase Received Email to Buyer
+        setImmediate(async () => {
+          try {
+            const notificationService: any = strapi.service('api::order.notification');
+            if (notificationService?.sendOfflineTicketPurchaseReceivedEmail) {
+              await notificationService.sendOfflineTicketPurchaseReceivedEmail({
+                buyerEmail: buyerInfo.email,
+                buyerName: `${buyerInfo.firstName} ${buyerInfo.lastName}`.trim(),
+                eventName: event.title || event.name || 'CMF Global Event',
+                tierName: tier.tierName || tier.tier_name || 'Standard',
+                quantity,
+                refNo: order.refNo,
+                amount: totalAmount,
+                currency: currencyCode,
+                tempPassword
+              });
+            }
+          } catch (e: any) {
+            console.error('Failed to send offline ticket email:', e.message);
+          }
+        });
+
+        return { offline: true, orderRef: refNo, success: true };
+      }
 
       const hitpayService: any = strapi.service('api::order.hitpay');
       const payment = await hitpayService.createPaymentRequest(totalAmount, currencyCode, refNo, buyerInfo);
@@ -348,14 +613,20 @@ export default factories.createCoreController('api::order.order', ({ strapi }) =
 
     const orders = await strapi.documents('api::order.order').findMany({
       filters: {
-        user: {
-          id: {
-            $eq: user.id
+        $or: [
+          {
+            user: {
+              id: {
+                $eq: user.id
+              }
+            }
+          },
+          {
+            buyerEmail: {
+              $eq: user.email
+            }
           }
-        },
-        orderStatus: {
-          $eq: 'paid'
-        }
+        ]
       },
       sort: 'createdAt:desc',
       populate: ['membership_type', 'event']
@@ -522,7 +793,14 @@ export default factories.createCoreController('api::order.order', ({ strapi }) =
       if (allEmails.length > 0) {
         const profiles = await strapi.db.query('api::profile.profile').findMany({
           where: { email: { $in: allEmails } },
-          populate: ['portraitPhoto']
+          populate: {
+            portraitPhoto: true,
+            wallet_records: {
+              populate: {
+                membership_type: true
+              }
+            }
+          }
         });
         (profiles || []).forEach((p: any) => {
           if (p.email) {
@@ -686,6 +964,13 @@ export default factories.createCoreController('api::order.order', ({ strapi }) =
             else gender = 'N/A';
           }
 
+          const activeRecords = (attendeeProfile?.wallet_records || []).filter((r: any) => {
+            const now = new Date();
+            const validUntil = r.validUntil ? new Date(r.validUntil) : null;
+            return r.membershipStatus === 'active' && (!validUntil || validUntil >= now);
+          });
+          const activeMembership = activeRecords.map((r: any) => r.membership_type?.name).filter(Boolean).join(', ') || 'None';
+
           ticketStats.attendees.push({
             ref: a.referenceCode || o.refNo || 'N/A',
             salutation: salutation || 'N/A',
@@ -698,8 +983,9 @@ export default factories.createCoreController('api::order.order', ({ strapi }) =
             eventId: o.event?.documentId || o.event?.id || '',
             orderRef: o.refNo,
             purchaseDate: o.createdAt,
-            tShirtSize: attendeeProfile?.tShirtSize || 'N/A',
-            passportNo: attendeeProfile?.passportNo || 'N/A'
+            tShirtSize: a.tShirtSize || attendeeProfile?.tShirtSize || 'N/A',
+            activeMembership: activeMembership,
+            passportNo: a.passportNo || enrollment?.attendees?.[idx]?.passportNo || attendeeProfile?.passportNo || 'N/A'
           });
         });
       });

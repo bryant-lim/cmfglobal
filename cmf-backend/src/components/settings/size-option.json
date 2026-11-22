@@ -1,0 +1,15 @@
+{
+  "collectionName": "components_settings_size_options",
+  "info": {
+    "displayName": "Size Option",
+    "description": "T-Shirt Size Option",
+    "icon": "shirt"
+  },
+  "options": {},
+  "attributes": {
+    "size": {
+      "type": "string",
+      "required": true
+    }
+  }
+}

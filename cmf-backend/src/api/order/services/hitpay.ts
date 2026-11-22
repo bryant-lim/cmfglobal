@@ -1,4 +1,5 @@
 import axios from 'axios';
+import https from 'https';
 import crypto from 'crypto';
 
 export default {
@@ -27,17 +28,29 @@ export default {
       params.append('phone', customerDetails.phone || '');
       params.append('send_email', 'true');
 
-      const response = await axios.post(
-        endpoint,
-        params,
-        {
-          headers: {
-            'X-BUSINESS-API-KEY': apiKey,
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'X-Requested-With': 'XMLHttpRequest'
-          },
+      const requestConfig: any = {
+        headers: {
+          'X-BUSINESS-API-KEY': apiKey,
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'X-Requested-With': 'XMLHttpRequest'
+        },
+      };
+
+      let response;
+      try {
+        response = await axios.post(endpoint, params, requestConfig);
+      } catch (postError: any) {
+        if (postError.response?.status === 403) {
+          strapi.log.warn('HitPay returned 403 on standard route. Retrying via IPv6 agent...');
+          const ipv6Agent = new https.Agent({ family: 6 });
+          response = await axios.post(endpoint, params, {
+            ...requestConfig,
+            httpsAgent: ipv6Agent
+          });
+        } else {
+          throw postError;
         }
-      );
+      }
 
       return response.data;
     } catch (error: any) {
@@ -59,12 +72,28 @@ export default {
     const endpoint = `https://${baseEndpoint}/v1/payment-requests/${paymentRequestId}`;
 
     try {
-      const response = await axios.get(endpoint, {
+      const requestConfig: any = {
         headers: {
           'X-BUSINESS-API-KEY': apiKey,
           'X-Requested-With': 'XMLHttpRequest'
         }
-      });
+      };
+
+      let response;
+      try {
+        response = await axios.get(endpoint, requestConfig);
+      } catch (getError: any) {
+        if (getError.response?.status === 403) {
+          const ipv6Agent = new https.Agent({ family: 6 });
+          response = await axios.get(endpoint, {
+            ...requestConfig,
+            httpsAgent: ipv6Agent
+          });
+        } else {
+          throw getError;
+        }
+      }
+
       return response.data;
     } catch (error: any) {
       strapi.log.error('HitPay Status Check Error:', error.response?.data || error.message);

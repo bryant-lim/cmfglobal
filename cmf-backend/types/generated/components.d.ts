@@ -44,10 +44,23 @@ export interface EventsPriceTier extends Struct.ComponentSchema {
   };
 }
 
+export interface SettingsSizeOption extends Struct.ComponentSchema {
+  collectionName: 'components_settings_size_options';
+  info: {
+    description: 'T-Shirt Size Option';
+    displayName: 'Size Option';
+    icon: 'shirt';
+  };
+  attributes: {
+    size: Schema.Attribute.String & Schema.Attribute.Required;
+  };
+}
+
 declare module '@strapi/strapi' {
   export module Public {
     export interface ComponentSchemas {
       'events.price-tier': EventsPriceTier;
+      'settings.size-option': SettingsSizeOption;
     }
   }
 }
