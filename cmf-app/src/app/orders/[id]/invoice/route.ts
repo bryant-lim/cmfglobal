@@ -9,9 +9,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   if (!user) return new Response("Unauthorized", { status: 401 });
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) return new Response("Not found", { status: 404 });
-  const order = await db.order.findUnique({ where: { id }, select: { userId: true, refNo: true } });
+  const order = await db.order.findUnique({ where: { id }, select: { userId: true, buyerEmail: true, refNo: true } });
   // Same answer for "doesn't exist" and "not yours".
-  if (!order || (user.role === "member" && order.userId !== user.id)) return new Response("Not found", { status: 404 });
+  if (!order || (user.role === "member" && order.userId !== user.id && !(order.userId === null && order.buyerEmail === user.email))) return new Response("Not found", { status: 404 });
   const pdf = await invoicePdf(id);
   return pdf ? pdfResponse(pdf, `Invoice-${order.refNo}.pdf`) : new Response("Invoices are only available for paid orders.", { status: 409 });
 }
