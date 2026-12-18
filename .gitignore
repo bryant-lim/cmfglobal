@@ -10,3 +10,11 @@ out/
 cmf-backend/scratch/
 cmf-backend/.env
 cmf-frontend/.env
+
+# production data dumps (contain PII) - never commit
+cmf-dump-*.sql.gz
+cmf-dump-*.sql
+uploads.zip
+cmf-uploads-*.tar.gz
+cmf-update.zip
+/uploads/

@@ -1,0 +1,431 @@
+// CMF Global — data model (replaces the Strapi collections).
+// Conventions: money = Decimal(12,2); text that admins edit in EN/CN has a *Zh twin.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+// ───────────── Auth ─────────────
+
+enum Role {
+  member
+  staff // orders, approvals, members, reports
+  admin // everything incl. settings and staff accounts
+}
+
+model User {
+  id                 Int       @id @default(autoincrement())
+  email              String    @unique
+  passwordHash       String
+  role               Role      @default(member)
+  mustChangePassword Boolean   @default(false)
+  blocked            Boolean   @default(false)
+  lastLoginAt        DateTime?
+  legacyStrapiId     Int?      @unique // up_users.id, for traceability
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  member        Member?
+  sessions      Session[]
+  orders        Order[]
+  resetTokens   PasswordResetToken[]
+  auditActions  AuditLog[]           @relation("AuditActor")
+}
+
+model Session {
+  id         String   @id // sha256 of the cookie token
+  userId     Int
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  ip         String?
+  userAgent  String?
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String    @id // sha256 of emailed token
+  userId    Int
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ───────────── Members ─────────────
+
+enum Gender {
+  Male
+  Female
+}
+
+model Member {
+  id              Int      @id @default(autoincrement())
+  userId          Int      @unique
+  memberNo        String?  @unique // CMF-000123, assigned on first activation
+  firstName       String
+  lastName        String
+  chineseName     String?
+  email           String
+  phone           String?
+  gender          Gender?
+  tShirtSize      String?
+  companyName     String?
+  designation     String?
+  passportNo      String?
+  country         String? // canonical names, e.g. "Hong Kong, China"
+  pastYearIncome  Decimal? @db.Decimal(15, 2)
+  billingName     String?
+  billingEmail    String?
+  billingPhone    String?
+  billingCompany  String?
+  billingCountry  String?
+  billingAddress  String?  @db.Text
+  portraitFileId  Int?
+  incomeSlipFileId Int?
+  hideFromDirectory Boolean @default(false)
+  legacyStrapiId  Int?     @unique // profiles.id
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  portrait     File?        @relation("MemberPortrait", fields: [portraitFileId], references: [id])
+  incomeSlip   File?        @relation("MemberIncomeSlip", fields: [incomeSlipFileId], references: [id])
+  memberships  Membership[]
+  auditLogs    AuditLog[]
+
+  @@index([lastName, firstName])
+  @@index([email])
+  @@index([passportNo])
+}
+
+// ───────────── Awards (membership plans) ─────────────
+
+model AwardCategory {
+  id     Int     @id @default(autoincrement())
+  name   String  @unique
+  awards Award[]
+}
+
+model Award {
+  id                  Int       @id @default(autoincrement())
+  categoryId          Int?
+  name                String
+  nameZh              String?
+  description         String?   @db.Text
+  descriptionZh       String?   @db.Text
+  features            String?   @db.Text
+  featuresZh          String?   @db.Text
+  priceUsd            Decimal   @db.Decimal(12, 2)
+  priceCny            Decimal   @db.Decimal(12, 2)
+  validityMonths      Int       @default(12)
+  applyFrom           DateTime? @db.Date // application window
+  applyUntil          DateTime? @db.Date
+  minTotalIncomeUsd   String?
+  minTotalIncomeCny   String?
+  minFycUsd           String?
+  minFycCny           String?
+  totalReceivedAwards String?
+  sortOrder           Int       @default(0)
+  isPublished         Boolean   @default(true)
+  photoFileId         Int?
+  legacyStrapiDocId   String?   @unique
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  category    AwardCategory? @relation(fields: [categoryId], references: [id])
+  photo       File?          @relation("AwardPhoto", fields: [photoFileId], references: [id])
+  gallery     AwardGalleryImage[]
+  memberships Membership[]
+  orders      Order[]
+}
+
+model AwardGalleryImage {
+  id        Int  @id @default(autoincrement())
+  awardId   Int
+  fileId    Int
+  sortOrder Int  @default(0)
+  award     Award @relation(fields: [awardId], references: [id], onDelete: Cascade)
+  file      File  @relation(fields: [fileId], references: [id])
+
+  @@index([awardId])
+}
+
+enum MembershipStatus {
+  pending_approval
+  active
+  expired
+  rejected
+}
+
+// One member holding one award for one year.
+model Membership {
+  id            Int              @id @default(autoincrement())
+  memberId      Int
+  awardId       Int
+  orderId       Int?             @unique // null for legacy/imported history
+  title         String // "2026 - Honor Insurance Star"
+  year          Int?
+  status        MembershipStatus @default(pending_approval)
+  validFrom     DateTime?        @db.Date
+  validUntil    DateTime?        @db.Date
+  decidedAt     DateTime?
+  decidedById   Int?
+  rejectReason  String?          @db.Text
+  legacyStrapiId Int?            @unique
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  member Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  award  Award  @relation(fields: [awardId], references: [id])
+  order  Order? @relation(fields: [orderId], references: [id])
+
+  @@index([status])
+  @@index([memberId])
+  @@index([awardId, year])
+  @@index([validUntil])
+}
+
+// ───────────── Events & tickets ─────────────
+
+model Event {
+  id              Int       @id @default(autoincrement())
+  title           String
+  titleZh         String?
+  description     String?   @db.LongText // markdown
+  descriptionZh   String?   @db.LongText
+  location        String
+  locationZh      String?
+  startsAt        DateTime
+  endsAt          DateTime
+  isHidden        Boolean   @default(false)
+  photoFileId     Int?
+  legacyStrapiDocId String? @unique
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  photo     File?        @relation("EventPhoto", fields: [photoFileId], references: [id])
+  tiers     TicketTier[]
+  attendees Attendee[]
+  orders    Order[]
+}
+
+model TicketTier {
+  id        Int       @id @default(autoincrement())
+  eventId   Int
+  name      String
+  nameZh    String?
+  priceUsd  Decimal   @db.Decimal(12, 2)
+  priceCny  Decimal   @db.Decimal(12, 2)
+  opensAt   DateTime? // tier hidden/inactive before
+  closesAt  DateTime? // tier closed after (replaces legacy "deadline")
+  capacity  Int? // null = unlimited
+  sortOrder Int       @default(0)
+
+  event     Event      @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  attendees Attendee[]
+  orders    Order[]
+
+  @@index([eventId])
+}
+
+model Attendee {
+  id            Int      @id @default(autoincrement())
+  orderId       Int
+  eventId       Int
+  tierId        Int?
+  referenceCode String   @unique // CMFEVT-2026-00001
+  salutation    String?
+  firstName     String
+  lastName      String
+  email         String
+  phone         String
+  companyName   String?
+  passportNo    String?
+  gender        Gender?
+  tShirtSize    String?
+  createdAt     DateTime @default(now())
+
+  order Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  event Event       @relation(fields: [eventId], references: [id])
+  tier  TicketTier? @relation(fields: [tierId], references: [id])
+
+  @@index([orderId])
+  @@index([eventId])
+  @@index([email])
+}
+
+// ───────────── Orders & payments ─────────────
+
+enum OrderType {
+  membership
+  ticket
+}
+
+enum OrderStatus {
+  pending
+  paid
+  cancelled
+  refunded
+}
+
+enum PaymentMethod {
+  hitpay
+  offline
+}
+
+enum Currency {
+  USD
+  CNY
+}
+
+model Order {
+  id               Int           @id @default(autoincrement())
+  refNo            String        @unique // ENR-… / TKT-…
+  type             OrderType
+  status           OrderStatus   @default(pending)
+  paymentMethod    PaymentMethod @default(hitpay)
+  currency         Currency      @default(USD)
+  subtotal         Decimal       @db.Decimal(12, 2)
+  adminTax         Decimal       @default(0) @db.Decimal(12, 2)
+  total            Decimal       @db.Decimal(12, 2)
+  userId           Int?
+  awardId          Int?
+  eventId          Int?
+  tierId           Int?
+  quantity         Int           @default(1)
+  buyerFirstName   String
+  buyerLastName    String
+  buyerChineseName String?
+  buyerEmail       String
+  buyerPhone       String
+  buyerCompany     String?
+  billingName      String?
+  billingEmail     String?
+  billingPhone     String?
+  billingCountry   String?
+  billingAddress   String?       @db.Text
+  isRenewal        Boolean       @default(false)
+  applicationData  Json? // snapshot of the submitted form (membership) / attendees (ticket)
+  hitpayRequestId  String?       @unique
+  paidAt           DateTime?
+  fulfilledAt      DateTime? // set once tickets/membership were created + emailed
+  adminNote        String?       @db.Text
+  legacyStrapiDocId String?      @unique
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  user        User?       @relation(fields: [userId], references: [id])
+  award       Award?      @relation(fields: [awardId], references: [id])
+  event       Event?      @relation(fields: [eventId], references: [id])
+  tier        TicketTier? @relation(fields: [tierId], references: [id])
+  membership  Membership?
+  attendees   Attendee[]
+  payments    PaymentEvent[]
+
+  @@index([status, type])
+  @@index([createdAt])
+  @@index([buyerEmail])
+}
+
+// Raw payment-provider callbacks, stored for idempotency and debugging.
+model PaymentEvent {
+  id          Int      @id @default(autoincrement())
+  orderId     Int?
+  provider    String   @default("hitpay")
+  externalId  String?  @unique // provider payment id → de-dupe
+  status      String
+  payload     Json
+  signatureOk Boolean
+  createdAt   DateTime @default(now())
+
+  order Order? @relation(fields: [orderId], references: [id])
+
+  @@index([orderId])
+}
+
+// ───────────── Files, audit, email, settings ─────────────
+
+model File {
+  id         Int      @id @default(autoincrement())
+  path       String   @unique // relative to UPLOAD_DIR
+  originalName String
+  mime       String
+  size       Int
+  isPrivate  Boolean  @default(true) // income slips etc. need auth to read
+  legacyStrapiId Int? @unique
+  createdAt  DateTime @default(now())
+
+  memberPortraits  Member[]            @relation("MemberPortrait")
+  memberSlips      Member[]            @relation("MemberIncomeSlip")
+  awardPhotos      Award[]             @relation("AwardPhoto")
+  eventPhotos      Event[]             @relation("EventPhoto")
+  galleryImages    AwardGalleryImage[]
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  actorId   Int? // null = system
+  memberId  Int?
+  entity    String // "Member", "Order", "Membership", "Setting"…
+  entityId  String
+  field     String?
+  oldValue  String?  @db.Text
+  newValue  String?  @db.Text
+  action    String // "update", "approve", "reject", "mark_paid"…
+  createdAt DateTime @default(now())
+
+  actor  User?   @relation("AuditActor", fields: [actorId], references: [id])
+  member Member? @relation(fields: [memberId], references: [id], onDelete: SetNull)
+
+  @@index([entity, entityId])
+  @@index([memberId])
+  @@index([createdAt])
+}
+
+enum EmailStatus {
+  queued
+  sent
+  failed
+}
+
+model EmailLog {
+  id        Int         @id @default(autoincrement())
+  to        String
+  subject   String
+  template  String
+  status    EmailStatus @default(queued)
+  attempts  Int         @default(0)
+  error     String?     @db.Text
+  payload   Json?
+  orderId   Int?
+  nextAttemptAt DateTime? // retry back-off and send lease
+  sentAt    DateTime?
+  createdAt DateTime    @default(now())
+
+  @@index([status])
+  @@index([orderId])
+}
+
+// Atomic counters for CMF-000001 / CMFEVT-2026-00001 (increment inside a transaction).
+model Counter {
+  key   String @id
+  value Int    @default(0)
+}
+
+// Key/value settings editable by admins: adminTaxPercent, profileEditStart/End,
+// orderNotificationEmails, picContacts, tShirtSizes, youtubeVideos, logoFileId …
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
