@@ -16,7 +16,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       <aside className="border-b md:border-b-0 md:border-r border-neutral-200 bg-white md:w-60 md:min-h-screen p-4">
         <div className="text-lg font-bold">CMF Admin<span className="text-[#E63946]">.</span></div>
         <nav className="mt-4 flex gap-1 md:flex-col">
-          {nav.map((n) => (
+          {[...nav, ...(user.role === "admin" ? [{ href: "/admin/settings", label: "Settings" }] : [])].map((n) => (
             <Link key={n.href} href={n.href} className="rounded-lg px-3 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-100">{n.label}</Link>
           ))}
         </nav>
